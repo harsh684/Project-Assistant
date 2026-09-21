@@ -1,0 +1,15 @@
+fastapi==0.120.4
+uvicorn[standard]==0.38.0
+tree-sitter==0.25.2
+tree-sitter-language-pack==0.9.0
+pydantic==2.12.3
+
+# --- Phase 3: static analysis ------------------------------------------------
+# Multi-language security and correctness rules, including Java. The single
+# highest-value tool here, and the noisiest if pointed at --config=auto.
+semgrep
+# Cyclomatic complexity across every language the parser handles. Cheap, and it
+# is what makes hot-file selection possible at all.
+lizard
+# Python linting. Tiny, fast, and covers the language semgrep is thinnest on.
+ruff

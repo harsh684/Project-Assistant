@@ -1,0 +1,147 @@
+{
+  "_comment": [
+    "The retrieval evaluation set (plan.md, 'Evaluation').",
+    "",
+    "Each question names the file(s) that MUST appear in the retrieved context for",
+    "an answer to be possible. Expected paths are matched by suffix, so a short",
+    "unambiguous tail is enough and the set survives a repository reorganising its",
+    "directories.",
+    "",
+    "Add a question whenever a real one is answered badly. That is the point of the",
+    "set: without it, 'did that change help?' is unanswerable and every prompt",
+    "tweak is superstition."
+  ],
+  "suites": [
+    {
+      "repository": "spring-projects/spring-petclinic",
+      "questions": [
+        {
+          "question": "How does the owner search work end to end?",
+          "expect": ["owner/OwnerController.java", "owner/OwnerRepository.java"]
+        },
+        {
+          "question": "Where are owners persisted, and what type does the lookup return?",
+          "expect": ["owner/OwnerRepository.java"]
+        },
+        {
+          "question": "What fields does the Owner entity have?",
+          "expect": ["owner/Owner.java"]
+        },
+        {
+          "question": "How is a pet linked to its owner?",
+          "expect": ["owner/Pet.java", "owner/Owner.java"]
+        },
+        {
+          "question": "Where is the pet type converted from its form value?",
+          "expect": ["owner/PetTypeFormatter.java"]
+        },
+        {
+          "question": "How are visits recorded against a pet?",
+          "expect": ["owner/VisitController.java"]
+        },
+        {
+          "question": "What validation runs on a pet before it is saved?",
+          "expect": ["owner/PetValidator.java"]
+        },
+        {
+          "question": "How is the vet list cached?",
+          "expect": ["vet/VetController.java", "vet/Vets.java"]
+        },
+        {
+          "question": "Where does the application handle an unexpected exception?",
+          "expect": ["system/CrashController.java"]
+        },
+        {
+          "question": "What is the entry point of the application?",
+          "expect": ["PetClinicApplication.java"]
+        },
+        {
+          "question": "How is the database schema created at startup?",
+          "expect": ["application.properties"]
+        },
+        {
+          "question": "Which class holds the common id field shared by entities?",
+          "expect": ["model/BaseEntity.java"]
+        },
+        {
+          "question": "How are named entities represented?",
+          "expect": ["model/NamedEntity.java"]
+        },
+        {
+          "question": "Where is a person's first and last name defined?",
+          "expect": ["model/Person.java"]
+        },
+        {
+          "question": "How does the welcome page get served?",
+          "expect": ["system/WelcomeController.java"]
+        }
+      ]
+    },
+    {
+      "repository": "self",
+      "_comment": "This project, indexed against itself - a fixture that is always available.",
+      "questions": [
+        {
+          "question": "How are several ranked retrieval lists combined into one?",
+          "expect": ["retrieval/ReciprocalRankFusion.java"]
+        },
+        {
+          "question": "Where is prompt caching configured on the system prompt?",
+          "expect": ["llm/ClaudeClient.java"]
+        },
+        {
+          "question": "How does the tool loop stop a runaway model?",
+          "expect": ["llm/ClaudeClient.java", "chat/ChatProperties.java"]
+        },
+        {
+          "question": "What stops a tool reading a file outside the repository?",
+          "expect": ["code/RepoPath.java"]
+        },
+        {
+          "question": "How is repository content marked as untrusted in the prompt?",
+          "expect": ["tools/UntrustedContent.java"]
+        },
+        {
+          "question": "Where is the cost of an API call worked out?",
+          "expect": ["llm/ModelPricing.java"]
+        },
+        {
+          "question": "How are background jobs claimed without two workers taking the same one?",
+          "expect": ["jobs/JobStore.java"]
+        },
+        {
+          "question": "How does the embedding client handle rate limiting?",
+          "expect": ["index/VoyageEmbeddingClient.java"]
+        },
+        {
+          "question": "Where are chunks written with their vectors?",
+          "expect": ["index/IndexStore.java"]
+        },
+        {
+          "question": "How does a file:line citation get verified before it reaches the UI?",
+          "expect": ["chat/CitationExtractor.java"]
+        },
+        {
+          "question": "What happens when the tree-sitter sidecar is unavailable?",
+          "expect": ["ingestion/parser/ToolboxSourceParser.java", "ingestion/parser/SlidingWindowParser.java"]
+        },
+        {
+          "question": "How is the repository map built and kept within its token budget?",
+          "expect": ["ingestion/RepoMapBuilder.java"]
+        },
+        {
+          "question": "Where is GitHub login wired up?",
+          "expect": ["config/SecurityConfig.java", "user/GithubOAuth2UserService.java"]
+        },
+        {
+          "question": "How does indexing progress reach the browser?",
+          "expect": ["jobs/JobProgressBroker.java"]
+        },
+        {
+          "question": "Where is a user's spending limit enforced?",
+          "expect": ["llm/UsageLedger.java"]
+        }
+      ]
+    }
+  ]
+}

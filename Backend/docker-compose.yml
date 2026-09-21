@@ -1,0 +1,55 @@
+# Infrastructure for the backend only.
+# The project name is pinned so the volume stays stable no matter which
+# directory this file is run from - Compose otherwise derives it from the
+# parent folder, which would orphan the existing volume on any move.
+name: analyser
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: analyser-postgres
+    environment:
+      POSTGRES_DB: analyser
+      POSTGRES_USER: analyser
+      POSTGRES_PASSWORD: analyser
+    ports:
+      # Host port is deliberately NOT 5432: a locally installed PostgreSQL
+      # would otherwise win the bind, and you would silently connect to a
+      # server without the pgvector extension.
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U analyser -d analyser"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: analyser-redis
+    ports:
+      - "6380:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # tree-sitter parsing and (from Phase 3) the static-analysis CLIs.
+  # Stateless: safe to restart at any time, and the backend degrades to window
+  # chunking rather than failing while it is down.
+  toolbox:
+    build: ./toolbox
+    container_name: analyser-toolbox
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  pgdata:

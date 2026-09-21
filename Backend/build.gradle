@@ -1,0 +1,67 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.1.1'
+}
+
+group = 'com.projectanalyser'
+version = '0.0.1-SNAPSHOT'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    // Spring Boot BOM. Applied explicitly rather than via the legacy
+    // io.spring.dependency-management plugin, so every Spring version below
+    // is managed by this one coordinate.
+    implementation platform('org.springframework.boot:spring-boot-dependencies:4.1.1')
+    testImplementation platform('org.springframework.boot:spring-boot-dependencies:4.1.1')
+
+    // NOTE: Boot 4 renamed several starters. spring-boot-starter-web is now
+    // spring-boot-starter-webmvc, and the OAuth2 client starter gained a
+    // 'security' segment.
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // Boot 4 moved RestClient into its own starter. Used for the toolbox sidecar
+    // and the Voyage embeddings API.
+    implementation 'org.springframework.boot:spring-boot-starter-restclient'
+
+    // Boot 4 split spring-boot-autoconfigure into per-technology modules, so
+    // having flyway-core on the classpath is NOT enough - without this starter
+    // Flyway's auto-configuration is absent and migrations silently never run.
+    // The failure surfaces downstream as Hibernate "missing table [users]".
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    // Flyway 10+ needs the database-specific module in addition to core.
+    implementation 'org.flywaydb:flyway-database-postgresql'
+
+    runtimeOnly 'org.postgresql:postgresql'
+
+    // Anthropic official Java SDK. Brings its own JSON handling, so it is
+    // unaffected by Boot 4's move to Jackson 3.
+    implementation 'com.anthropic:anthropic-java:2.42.0'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.security:spring-security-test'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    // Testcontainers 2.x renamed every module to a testcontainers-* prefix. The
+    // 1.x coordinates resolve to nothing with an empty version, which surfaces as
+    // "Could not find org.testcontainers:junit-jupiter:" the first time a test
+    // is compiled rather than when the dependency was added.
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}

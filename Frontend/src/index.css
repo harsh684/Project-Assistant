@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   Design tokens.
+
+   Monochrome canvas, one accent, and a severity ramp. The accent is reserved
+   for chrome only - navigation, focus, streaming state - so that hue always
+   means something in content: a red badge is a real finding, never decoration.
+   --------------------------------------------------------------------------- */
+@theme {
+  --color-canvas: #08080a;
+  --color-surface: #0f0f12;
+  --color-raised: #16161a;
+  --color-line: #222228;
+  --color-line-strong: #32323b;
+
+  --color-ink: #f4f4f5;
+  --color-ink-muted: #9d9da7;
+  --color-ink-faint: #6a6a75;
+
+  --color-accent: #bef264;
+  --color-accent-dim: #7f9e2f;
+
+  --color-sev-critical: #f87171;
+  --color-sev-high: #fb923c;
+  --color-sev-medium: #fbbf24;
+  --color-sev-low: #60a5fa;
+  --color-sev-info: #9d9da7;
+  --color-ok: #4ade80;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono",
+    "Fira Code", Menlo, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    /* Tabular numerals keep counts and line numbers from shifting as they change. */
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* One focus treatment everywhere, and never removed - keyboard users need it. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-accent) 30%, transparent);
+    color: var(--color-ink);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    border: 3px solid var(--color-canvas);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #45454f;
+  }
+}
+
+@layer utilities {
+  /* Caret for streaming text. Steady blink, not a spinner - it reads as "still
+     writing" rather than "still loading". */
+  @keyframes caret {
+    0%, 45% { opacity: 1; }
+    50%, 95% { opacity: 0.15; }
+    100% { opacity: 1; }
+  }
+  .animate-caret { animation: caret 1.1s ease-in-out infinite; }
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+  }
+  .animate-rise { animation: rise 0.22s ease-out both; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-caret, .animate-rise { animation: none; }
+  }
+}

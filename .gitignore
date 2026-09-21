@@ -1,0 +1,20 @@
+.env
+Backend/.env
+*.log
+
+# Java / Gradle
+Backend/build/
+Backend/.gradle/
+Backend/bin/
+.gradle/
+
+# Node
+Frontend/node_modules/
+Frontend/dist/
+node_modules/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store

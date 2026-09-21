@@ -1,0 +1,194 @@
+# Curated semgrep rules, baked into the image.
+#
+# Not `--config=auto`, and not a registry pack. Two reasons, both from
+# experience rather than principle:
+#
+#   1. auto is noisy. A quality report that opens with forty style nits about
+#      code the reader did not write is one they stop reading, and every real
+#      finding after that is lost with it.
+#   2. registry packs are fetched at scan time. That makes findings depend on
+#      what the registry served today, so a health score cannot be compared
+#      against last week's - and it puts a network call in the middle of an
+#      offline-capable job.
+#
+# So this file is small on purpose. Every rule here is one where a hit is
+# almost certainly worth a developer's attention. Add to it when a real repository
+# shows something this set missed, not speculatively.
+rules:
+  # --- Java ------------------------------------------------------------------
+  - id: java-sql-string-concatenation
+    languages: [java]
+    severity: ERROR
+    message: >-
+      SQL built by string concatenation. If any part of this comes from a
+      request, it is an injection. Use a parameterised query or a bound
+      parameter instead.
+    metadata:
+      category: security
+    # Matched as "any concatenation reaching a query method" rather than as
+    # `"..." + $X`. Real code concatenates more than once -
+    # `"SELECT ... '" + name + "'"` parses as `($LITERAL + name) + "'"` - so a
+    # pattern anchored on a literal in the left position matches the textbook
+    # example and misses everything anyone actually writes.
+    patterns:
+      - pattern-either:
+          - pattern: $STMT.executeQuery($ARG)
+          - pattern: $STMT.executeUpdate($ARG)
+          - pattern: $STMT.execute($ARG)
+          - pattern: $EM.createQuery($ARG)
+          - pattern: $EM.createNativeQuery($ARG)
+      - metavariable-pattern:
+          metavariable: $ARG
+          pattern: $A + $B
+
+  - id: java-empty-catch-block
+    languages: [java]
+    severity: WARNING
+    message: >-
+      Exception caught and discarded. The failure still happened; it is now
+      invisible. Log it, wrap it, or document why it is genuinely safe to ignore.
+    metadata:
+      category: correctness
+    pattern: |
+      try { ... } catch ($E $X) { }
+
+  - id: java-printstacktrace
+    languages: [java]
+    severity: WARNING
+    message: >-
+      printStackTrace() writes to stderr, bypassing the logger. In a deployed
+      service that means no level, no context, and nothing for log aggregation
+      to pick up. Log through the logger instead.
+    metadata:
+      category: maintainability
+    pattern: $E.printStackTrace()
+
+  - id: java-insecure-random-for-secret
+    languages: [java]
+    severity: ERROR
+    message: >-
+      java.util.Random is predictable from a handful of outputs. Anything used
+      as a token, password, key or nonce needs SecureRandom.
+    metadata:
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $T $NAME = new java.util.Random(...);
+              ...
+          - pattern: new java.util.Random(...).nextInt(...)
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(token|secret|key|password|nonce|salt|session).*
+
+  - id: java-broad-exception-catch
+    languages: [java]
+    severity: INFO
+    message: >-
+      Catching Exception or Throwable also catches the failures you did not
+      plan for, including bugs in this method. Catch the specific types you can
+      actually handle.
+    metadata:
+      category: correctness
+    pattern-either:
+      - pattern: try { ... } catch (Exception $X) { ... }
+      - pattern: try { ... } catch (Throwable $X) { ... }
+
+  # --- Python ----------------------------------------------------------------
+  - id: python-subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: >-
+      shell=True runs the string through a shell, so any interpolated value can
+      inject a command. Pass the arguments as a list instead.
+    metadata:
+      category: security
+    pattern-either:
+      - pattern: subprocess.run(..., shell=True, ...)
+      - pattern: subprocess.call(..., shell=True, ...)
+      - pattern: subprocess.Popen(..., shell=True, ...)
+      - pattern: subprocess.check_output(..., shell=True, ...)
+
+  - id: python-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: >-
+      eval/exec executes whatever it is given. If the input is not a literal you
+      control, this is arbitrary code execution.
+    metadata:
+      category: security
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: python-bare-except
+    languages: [python]
+    severity: WARNING
+    message: >-
+      A bare except also swallows KeyboardInterrupt and SystemExit, so the
+      process stops responding to Ctrl-C and to shutdown signals. Catch
+      Exception at the very least.
+    metadata:
+      category: correctness
+    pattern: |
+      try:
+          ...
+      except:
+          ...
+
+  # --- JavaScript / TypeScript ----------------------------------------------
+  - id: js-inner-html-assignment
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Assigning to innerHTML parses the value as HTML. Any interpolated input is
+      an XSS vector. Use textContent, or sanitise first.
+    metadata:
+      category: security
+    pattern-either:
+      - pattern: $EL.innerHTML = $X
+      - pattern: $EL.outerHTML = $X
+
+  - id: js-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      eval executes whatever it is given, and defeats every optimisation and
+      scope guarantee around it.
+    metadata:
+      category: security
+    pattern: eval(...)
+
+  - id: js-non-null-assertion-on-lookup
+    languages: [typescript]
+    severity: INFO
+    message: >-
+      A non-null assertion on a lookup that can miss turns a typed absence into
+      a runtime TypeError somewhere else. Handle the undefined case.
+    metadata:
+      category: correctness
+    pattern-either:
+      - pattern: $MAP.get($K)!
+      - pattern: $ARR.find(...)!
+
+  # --- Any language ----------------------------------------------------------
+  - id: hardcoded-credential-assignment
+    languages: [java, python, javascript, typescript, go]
+    severity: ERROR
+    message: >-
+      A credential appears to be hardcoded. Anything committed is in the history
+      permanently - rotate it, then read it from configuration.
+    metadata:
+      category: security
+    patterns:
+      - pattern-either:
+          - pattern: $NAME = "$VALUE"
+          - pattern: $T $NAME = "$VALUE";
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(password|passwd|secret|api_?key|access_?token|private_?key).*
+      # Placeholders and obvious examples are not credentials, and flagging them
+      # is exactly the noise that gets a report ignored.
+      - metavariable-regex:
+          metavariable: $VALUE
+          regex: ^(?!.*(example|changeme|placeholder|your|xxx|\*\*\*|\$\{|<|test|dummy|none|null))\S{8,}$

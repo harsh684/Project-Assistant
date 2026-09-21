@@ -1,0 +1,227 @@
+spring:
+  application:
+    name: project-analyser
+
+  # Read Backend/.env directly, rather than requiring every launch to export it
+  # into the environment first.
+  #
+  # Getting that plumbing wrong fails in a uniquely unhelpful way: an unresolved
+  # ${GITHUB_CLIENT_ID} is passed through to GitHub verbatim, which answers an
+  # unknown client id with its own 404 page - so the symptom is a GitHub 404
+  # after login and nothing anywhere says the variable was missing.
+  #
+  # Config imports rank below real environment variables, so a deployment that
+  # sets them properly still wins and this line does nothing there. Optional, so
+  # no .env is not an error. Resolved relative to the working directory, so run
+  # the app from Backend/.
+  config:
+    import: optional:file:./.env[.properties]
+
+  # The whole application is I/O bound on Postgres and the Anthropic API.
+  # Virtual threads make blocking calls cheap, which is why this project uses
+  # Spring MVC rather than WebFlux. See Architecture.md ADR-2.
+  threads:
+    virtual:
+      enabled: true
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5433/analyser}
+    username: ${DB_USERNAME:analyser}
+    password: ${DB_PASSWORD:analyser}
+    hikari:
+      maximum-pool-size: 20
+
+  jpa:
+    hibernate:
+      # Flyway owns the schema. Hibernate only verifies the mapping matches.
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID}
+            client-secret: ${GITHUB_CLIENT_SECRET}
+            # 'repo' is needed to clone private repositories in Phase 1.
+            # Drop it to 'read:user' if you only ever index public repos.
+            scope: read:user,user:email,repo
+            # Pinned rather than derived from the request.
+            #
+            # In development the browser only ever sees :5173, and Vite proxies
+            # /oauth2 here with changeOrigin, which rewrites the Host header to
+            # localhost:8080. Left to derive its own value Spring would then send
+            # GitHub a redirect_uri on :8080, which does not match the registered
+            # callback - and GitHub rejects the whole authorization with a
+            # redirect_uri mismatch that says nothing about proxies.
+            redirect-uri: ${OAUTH_REDIRECT_URI:http://localhost:5173/login/oauth2/code/github}
+
+server:
+  port: 8080
+  # Proxies must not buffer SSE, or the whole stream arrives at once at the end.
+  servlet:
+    encoding:
+      charset: UTF-8
+
+app:
+  # Where to send the browser after a successful GitHub login. Absolute, and it
+  # has to be.
+  #
+  # A relative "/" looks right - dev is same-origin through the Vite proxy - but
+  # the OAuth callback arrives proxied, so the backend sees Host: localhost:8080
+  # (changeOrigin rewrites it) and Tomcat absolutises sendRedirect("/") against
+  # *that* host. The browser leaves :5173 and lands on the backend's own "/",
+  # which serves no SPA and answers 404. Naming the SPA origin explicitly is the
+  # only form that does not depend on proxy header behaviour.
+  #
+  # In production set FRONTEND_URL to the deployed SPA origin.
+  frontend-url: ${FRONTEND_URL:http://localhost:5173/}
+
+  # github | none
+  #
+  # 'none' disables authentication entirely: every request is served as a single
+  # local developer account and CSRF is off. It exists so the features can be
+  # worked on without the login flow in the way, and the app logs a warning
+  # banner on every startup while it is set.
+  #
+  # Set to 'github' - or AUTH_MODE=github - before this is reachable by anyone
+  # else. Phase 5 flips the default back.
+  auth-mode: ${AUTH_MODE:none}
+
+jobs:
+  # One instance, modest concurrency: ingestion is dominated by network waits,
+  # and every worker holds a database connection from the same Hikari pool.
+  concurrency: 2
+  poll-interval: 2s
+  retry-backoff: 10s
+  # A RUNNING job untouched for this long is assumed to belong to a dead worker.
+  # Must exceed the longest plausible ingestion, or live jobs get reclaimed.
+  stuck-after: 30m
+
+ingestion:
+  work-dir: ${INGESTION_WORK_DIR:./.work}
+  clone-timeout: 5m
+  max-repo-size-kb: 512000      # 500 MB, checked against GitHub metadata first
+  max-files: 20000
+  max-file-bytes: 1048576       # 1 MB
+  max-file-lines: 5000
+  # The map is prompt-cached, so it must comfortably fit a cache block.
+  repo-map-token-budget: 30000
+
+toolbox:
+  base-url: ${TOOLBOX_URL:http://localhost:8000}
+  timeout: 20s
+
+embedding:
+  api-key: ${VOYAGE_API_KEY:}
+  # voyage-code-4, not -3: -3 is now an "older model" with no free token allowance,
+  # while -4 ships 200M free tokens per account, costs less after that ($0.12 vs
+  # $0.18 per MTok), and supports Matryoshka output_dimension of 1024 - so the
+  # vector(1024) column and the request below are unchanged.
+  model: voyage-code-4
+  base-url: https://api.voyageai.com/v1
+  # An upper bound on inputs, not the thing that actually sizes a batch. Counting
+  # inputs is the wrong unit: the provider bills and limits tokens, and 32 chunks
+  # of dense Java is several times a free account's entire per-minute allowance,
+  # so a count-based batch can produce a request no retry will ever get accepted.
+  batch-size: 32
+  # The real limit. Kept well under tokens-per-minute so that two batches fit in
+  # one window even when the estimate runs low.
+  max-batch-tokens: 4000
+  # Voyage allows roughly 10k tokens and 3 requests per minute on an account with
+  # no payment method. Set below the real figures on purpose: the client estimates
+  # tokens from character count, and the headroom is what absorbs the difference
+  # between that estimate and the provider's tokenizer. Measured at 9000/7000 the
+  # gap was still large enough to draw 429s on dense Java. Raise both once billing
+  # is attached - the 200M free tokens apply either way.
+  tokens-per-minute: 8000
+  requests-per-minute: 3
+  # Must match vector(1024) in V2__indexing.sql.
+  dimensions: 1024
+  max-retries: 6
+  retry-backoff: 2s
+
+retrieval:
+  # Candidates each of the three retrievers contributes before fusion. Cheap -
+  # all three are one indexed query each - so the pool is wide and the ranking,
+  # not the recall, decides what survives.
+  per-retriever: 30
+  fusion-pool: 40
+  top-k: 10
+  # The constant from the RRF paper. Nothing here needs tuning, which is the
+  # entire reason fusion is done on rank rather than on weighted scores.
+  rrf-k: 60
+  expand-neighbours: true
+  # Ceiling on seeded context. The tool loop can always read more; this only
+  # stops one broad question from sending the whole repository up front.
+  max-context-tokens: 12000
+  rerank:
+    # Off by default: a second metered API call per question, on top of an
+    # ordering that already works. Turn on once the evaluation set shows it
+    # earning its cost.
+    enabled: false
+    model: rerank-2.5-lite
+    base-url: https://api.voyageai.com/v1
+
+analysis:
+  # Ceiling for any one tool inside the sidecar. Five tools run in parallel, so
+  # this bounds the slowest, not the sum.
+  tool-timeout: 240s
+  # Must exceed tool-timeout, or the caller gives up while the tools are still
+  # working and the run records a failure that did not happen. Checked at startup.
+  request-timeout: 600s
+  # The payload is every file's text, so this is what stops a large repository
+  # turning one request into hundreds of megabytes.
+  max-files: 3000
+  # Commits fetched for churn. Recency is the point: a file rewritten constantly
+  # in 2019 and untouched since is not hot, and counting its edits says otherwise.
+  history-depth: 300
+  # Files the LLM pass reads. The single largest cost lever in this phase -
+  # roughly a cent or two per file on Sonnet.
+  hot-files: 6
+  llm-pass-enabled: true
+  # Per-file ceiling for the review prompt. A 3000-line file would crowd out the
+  # other five and is not read carefully anyway.
+  llm-max-file-lines: 600
+
+chat:
+  # Architecture.md S8. Twelve is generous for one repository and tight enough
+  # that a model looping on the same file costs cents rather than dollars.
+  max-tool-iterations: 12
+  # The limit that actually binds on a large repository, where every iteration is
+  # legitimate and the total is what gets expensive.
+  max-loop-tokens: 250000
+  seed-chunks: 8
+  history-turns: 12
+  max-question-chars: 8000
+
+claude:
+  api-key: ${ANTHROPIC_API_KEY}
+  chat-model: claude-sonnet-5
+  fast-model: claude-haiku-4-5-20251001
+  # 1024 was enough for the Phase 0 smoke test and is far too small for an
+  # answer that traces a request through four files. Streaming makes a large
+  # ceiling free: nothing is buffered, so it costs only what is generated.
+  max-tokens: 8192
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+
+logging:
+  level:
+    com.projectanalyser: DEBUG
