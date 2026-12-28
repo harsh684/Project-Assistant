@@ -419,4 +419,4 @@ meaning `.env` was not picked up — run the app from `Backend/`, since
 must match the one registered on the OAuth app exactly. Vite proxies `/oauth2`
 with `changeOrigin`, which rewrites the Host to `:8080`, so the redirect URI is
 pinned in `application.yml` rather than derived. Override it with
-`OAUTH_REDIRECT_URI` if the frontend is not on port 5173.
+`OAUTH_REDIRECT_URI` if the frontend is not on port 5173. 
